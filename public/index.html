@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TransNOA – Sistema de Transporte</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ══════════════════ PANTALLAS DE AUTH ══════════════════ -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-brand">
+      <div class="brand-logo">🚌</div>
+      <h1 class="brand-name">TransNOA</h1>
+      <p class="brand-tagline">Sistema de Gestión de Transporte</p>
+    </div>
+
+    <div class="auth-card">
+      <!-- Tabs -->
+      <div class="auth-tabs">
+        <button class="tab-btn active" onclick="mostrarTab('login')">Iniciar Sesión</button>
+        <button class="tab-btn"        onclick="mostrarTab('registro')">Registrarse</button>
+      </div>
+
+      <!-- Login -->
+      <div id="tab-login" class="tab-content active">
+        <div id="login-error" class="alert alert-error hidden"></div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="login-email" placeholder="usuario@ejemplo.com" />
+        </div>
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" id="login-password" placeholder="••••••••" />
+        </div>
+        <button class="btn-primary w-full" onclick="handleLogin()">
+          <span>Ingresar</span>
+        </button>
+        <p class="auth-hint">Demo: <code>admin@transporte.com</code> / <code>password123</code></p>
+      </div>
+
+      <!-- Registro -->
+      <div id="tab-registro" class="tab-content">
+        <div id="reg-error" class="alert alert-error hidden"></div>
+        <div id="reg-ok"    class="alert alert-ok  hidden"></div>
+        <div class="form-group">
+          <label>Nombre completo</label>
+          <input type="text"     id="reg-nombre"   placeholder="Juan Pérez" />
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email"    id="reg-email"    placeholder="juan@ejemplo.com" />
+        </div>
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" id="reg-password" placeholder="Mínimo 6 caracteres" />
+        </div>
+        <div class="form-group">
+          <label>Rol</label>
+          <select id="reg-rol">
+            <option value="pasajero">Pasajero</option>
+            <option value="conductor">Conductor</option>
+          </select>
+        </div>
+        <button class="btn-primary w-full" onclick="handleRegistro()">Crear cuenta</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ APP PRINCIPAL ══════════════════ -->
+  <div id="app-screen" class="app-screen hidden">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-icon">🚌</span>
+        <span>TransNOA</span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" onclick="mostrarSeccion('viajes')"    id="nav-viajes">
+          📅 Viajes
+        </button>
+        <button class="nav-item" onclick="mostrarSeccion('reservas')"  id="nav-reservas">
+          🎫 Mis Reservas
+        </button>
+        <button class="nav-item" onclick="mostrarSeccion('rutas')"     id="nav-rutas">
+          🗺️ Rutas
+        </button>
+        <button class="nav-item admin-only" onclick="mostrarSeccion('vehiculos')" id="nav-vehiculos">
+          🚐 Vehículos
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-info">
+          <div class="user-avatar" id="user-avatar">U</div>
+          <div>
+            <p class="user-name"  id="user-nombre">-</p>
+            <p class="user-rol"   id="user-rol">-</p>
+          </div>
+        </div>
+        <button class="btn-logout" onclick="logout()">Salir</button>
+      </div>
+    </aside>
+
+    <!-- Contenido principal -->
+    <main class="main-content">
+
+      <!-- Notificación flotante -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- ── SECCIÓN VIAJES ── -->
+      <section id="sec-viajes" class="section active">
+        <div class="section-header">
+          <div>
+            <h2>Viajes Disponibles</h2>
+            <p>Buscá y reservá tu próximo viaje</p>
+          </div>
+          <button class="btn-primary admin-only" onclick="abrirModalViaje()">+ Nuevo viaje</button>
+        </div>
+        <div id="lista-viajes" class="cards-grid">
+          <div class="loading">Cargando viajes…</div>
+        </div>
+      </section>
+
+      <!-- ── SECCIÓN RESERVAS ── -->
+      <section id="sec-reservas" class="section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Mis Reservas</h2>
+            <p>Historial de tus reservas de viaje</p>
+          </div>
+        </div>
+        <div id="lista-reservas" class="cards-grid">
+          <div class="loading">Cargando reservas…</div>
+        </div>
+      </section>
+
+      <!-- ── SECCIÓN RUTAS ── -->
+      <section id="sec-rutas" class="section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Rutas de Transporte</h2>
+            <p>Destinos disponibles en nuestra red</p>
+          </div>
+          <button class="btn-primary admin-only" onclick="abrirModalRuta()">+ Nueva ruta</button>
+        </div>
+        <div id="lista-rutas" class="table-container">
+          <div class="loading">Cargando rutas…</div>
+        </div>
+      </section>
+
+      <!-- ── SECCIÓN VEHÍCULOS ── -->
+      <section id="sec-vehiculos" class="section hidden">
+        <div class="section-header">
+          <div>
+            <h2>Flota de Vehículos</h2>
+            <p>Gestión de la flota de transporte</p>
+          </div>
+          <button class="btn-primary" onclick="abrirModalVehiculo()">+ Nuevo vehículo</button>
+        </div>
+        <div id="lista-vehiculos" class="cards-grid">
+          <div class="loading">Cargando vehículos…</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ══════════════════ MODALES ══════════════════ -->
+
+  <!-- Modal genérico -->
+  <div id="modal-overlay" class="modal-overlay hidden" onclick="cerrarModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="modal-titulo">Modal</h3>
+        <button class="modal-close" onclick="cerrarModal()">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

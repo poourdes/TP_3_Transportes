@@ -1,0 +1,168 @@
+# 🚌 TransNOA – Sistema de Gestión de Transporte
+
+Aplicación web full-stack para gestión de viajes, reservas y flota de transporte interprovincial.
+
+**Stack:** Node.js + Express · PostgreSQL · JWT · HTML/CSS/JS vanilla
+
+---
+
+## Instalación y ejecución local
+
+### 1. Clonar el repositorio
+```bash
+git clone <url-del-repo>
+cd tp3-transporte
+```
+
+### 2. Instalar dependencias
+```bash
+npm install
+```
+
+### 3. Crear la base de datos
+```bash
+psql -U postgres -c "CREATE DATABASE transporte_db;"
+psql -U postgres -d transporte_db -f database.sql
+```
+
+### 4. Configurar variables de entorno
+```bash
+cp .env.example .env
+# Editar .env con tus datos de PostgreSQL y un JWT_SECRET seguro
+```
+
+### 5. Iniciar el servidor
+```bash
+npm start          # producción
+npm run dev        # con nodemon (recarga automática)
+```
+
+La app queda disponible en **http://localhost:3000**
+
+### Usuarios de prueba (password: `password123`)
+| Email                    | Rol       |
+|--------------------------|-----------|
+| admin@transporte.com     | admin     |
+| carlos@transporte.com    | conductor |
+| juan@ejemplo.com         | pasajero  |
+
+---
+
+## Estructura del proyecto
+
+```
+tp3-transporte/
+├── server.js               # Punto de entrada
+├── .env.example            # Variables de entorno (sin datos reales)
+├── database.sql            # Script completo de BD
+├── package.json
+├── db/
+│   └── index.js            # Pool de conexión PostgreSQL
+├── controllers/
+│   └── controllers.js      # Lógica de negocio de todos los endpoints
+├── routes/
+│   ├── auth.js             # POST /api/auth/register y /login
+│   └── transporte.js       # CRUD de viajes, reservas, rutas y vehículos
+├── middleware/
+│   └── auth.js             # Verificación JWT + autorización por rol
+└── public/
+    ├── index.html
+    ├── style.css
+    └── app.js
+```
+
+---
+
+## Procedimiento almacenado – `registrar_reserva`
+
+El stored procedure `registrar_reserva(p_id_viaje, p_id_pasajero)` encapsula toda la lógica de negocio necesaria para registrar un pasajero en un viaje:
+
+1. **Bloquea la fila** del viaje con `FOR UPDATE` para evitar condiciones de carrera (dos pasajeros reservando el último asiento al mismo tiempo).
+2. **Valida** que el viaje exista, esté en estado `programado` y tenga asientos disponibles.
+3. **Inserta** la reserva calculando el monto desde la tabla `rutas`.
+4. **Descuenta** un asiento de `viajes.asientos_disp`.
+5. Si cualquier validación falla, lanza una excepción con `RAISE EXCEPTION`, lo que revierte automáticamente los cambios y devuelve el mensaje de error a Node.js.
+
+**Ventaja frente a escribir el SQL en Node.js:** la lógica reside en la BD, es atómica por diseño y no puede ser omitida accidentalmente por otro cliente que acceda a la misma base.
+
+---
+
+## Trigger – `trg_auditoria_viaje`
+
+El trigger `trg_auditoria_viaje` se dispara **AFTER UPDATE** sobre la tabla `viajes`, para cada fila modificada.
+
+**¿Qué hace?**
+- Cuando el estado de un viaje cambia, **registra el evento** en la tabla `auditoria_viajes` (estado anterior, estado nuevo, fecha, usuario de BD).
+- Si el viaje pasa a `en_curso`, actualiza el estado del vehículo a `en_ruta`.
+- Si el viaje pasa a `finalizado` o `cancelado`, libera el vehículo poniéndolo en `disponible`.
+- Si se cancela el viaje, marca todas las reservas activas como `canceladas`.
+- Si finaliza, marca las reservas activas como `completadas`.
+
+**¿Cuándo se dispara?** Cada vez que se hace `UPDATE` sobre `viajes`. Por ejemplo, cuando el admin cambia el estado desde el panel web, el trigger reacciona automáticamente sin que Node.js lo gestione.
+
+---
+
+## Transacciones con ROLLBACK
+
+Se implementan dos transacciones explícitas con `BEGIN / COMMIT / ROLLBACK`:
+
+### 1. `crearViaje` (controller)
+Antes de crear un viaje, la transacción verifica en forma atómica:
+- Que el vehículo exista y esté `disponible` (con `FOR UPDATE`).
+- Que el conductor tenga el rol correcto.
+- Que la ruta exista y esté activa.
+
+Si cualquier verificación falla, se hace `ROLLBACK` y se devuelve HTTP 400 con el mensaje de error. Esto garantiza que nunca se cree un viaje con datos inconsistentes.
+
+### 2. `cancelarReserva` (controller)
+La cancelación de una reserva y la devolución del asiento se ejecutan como una unidad: si el `UPDATE` de la reserva tiene éxito pero el de `viajes.asientos_disp` falla, el `ROLLBACK` revierte ambos. Así no se pierde ningún asiento.
+
+---
+
+## Endpoints de la API
+
+| Método | Ruta                   | Auth | Descripción                          |
+|--------|------------------------|------|--------------------------------------|
+| POST   | /api/auth/register     | No   | Registro de usuario                  |
+| POST   | /api/auth/login        | No   | Login → devuelve JWT                 |
+| GET    | /api/viajes            | JWT  | Listar viajes con detalle            |
+| GET    | /api/viajes/:id        | JWT  | Obtener viaje por ID                 |
+| POST   | /api/viajes            | JWT+Admin | Crear viaje (transacción)       |
+| PUT    | /api/viajes/:id        | JWT+Admin/Conductor | Cambiar estado      |
+| DELETE | /api/viajes/:id        | JWT+Admin | Eliminar viaje programado       |
+| GET    | /api/reservas          | JWT  | Listar reservas (filtradas por rol)  |
+| GET    | /api/reservas/:id      | JWT  | Obtener reserva por ID               |
+| POST   | /api/reservas          | JWT  | Crear reserva (llama SP)             |
+| PUT    | /api/reservas/:id      | JWT  | Cancelar reserva (transacción)       |
+| GET    | /api/rutas             | JWT  | Listar rutas activas                 |
+| GET    | /api/rutas/:id         | JWT  | Obtener ruta por ID                  |
+| POST   | /api/rutas             | JWT+Admin | Crear ruta                      |
+| PUT    | /api/rutas/:id         | JWT+Admin | Editar ruta                     |
+| DELETE | /api/rutas/:id         | JWT+Admin | Desactivar ruta                 |
+| GET    | /api/vehiculos         | JWT  | Listar vehículos                     |
+| GET    | /api/vehiculos/:id     | JWT  | Obtener vehículo por ID              |
+| POST   | /api/vehiculos         | JWT+Admin | Agregar vehículo                |
+| PUT    | /api/vehiculos/:id     | JWT+Admin | Editar vehículo                 |
+| DELETE | /api/vehiculos/:id     | JWT+Admin | Eliminar vehículo               |
+
+---
+
+## Preguntas Conceptuales
+
+### 1. ¿Qué es un servidor web y cómo funciona el ciclo request-response?
+Un servidor web es un programa que escucha en un puerto de red y responde a pedidos HTTP de clientes (browsers, apps). El ciclo es: el cliente envía un request con un método (GET, POST, etc.) y una URL; el servidor lo procesa, ejecuta la lógica necesaria (consultas a BD, validaciones) y devuelve un response con un código de estado (200, 404, 500) y el cuerpo de la respuesta (JSON, HTML). Todo el proceso es stateless: cada request es independiente del anterior.
+
+### 2. ¿Qué es Express y por qué lo usamos en lugar de solo Node.js?
+Express es un framework minimalista sobre Node.js que simplifica la creación de servidores HTTP. Node puro obliga a parsear URLs, métodos y cuerpos manualmente. Express agrega un sistema de routing declarativo, middlewares encadenables, manejo de parámetros y errores, y sirve archivos estáticos con una línea. El resultado es código más limpio, legible y mantenible sin sacrificar el control.
+
+### 3. ¿Qué es un JWT y cómo se diferencia de guardar la sesión en el servidor?
+JWT (JSON Web Token) es un token firmado que el servidor entrega al cliente tras el login. El cliente lo guarda (localStorage) y lo envía en cada request. El servidor solo verifica la firma: no necesita almacenar nada. En sesiones tradicionales, el servidor guarda el estado de cada usuario en memoria o BD, lo que no escala bien y complica los sistemas distribuidos. JWT es stateless y portable.
+
+### 4. ¿Qué ventaja tiene un procedimiento almacenado frente a SQL en Node.js?
+El stored procedure centraliza la lógica crítica en la BD, garantizando que se ejecute atómicamente sin importar quién acceda a los datos. Reduce el tráfico de red (una llamada en lugar de varias queries), permite que la BD optimice el plan de ejecución, y evita que un bug en el código de aplicación deje los datos en estado inconsistente. También facilita el control de acceso a nivel de BD.
+
+### 5. ¿Por qué es importante usar transacciones? Ejemplo de ROLLBACK.
+Sin transacciones, operaciones que modifican múltiples tablas pueden quedar a medias si ocurre un error. Ejemplo concreto: al cancelar una reserva, primero se marca como "cancelada" y luego se devuelve el asiento al viaje. Si el servidor se cae entre los dos UPDATE, el pasajero pierde su reserva pero el asiento no se devuelve. Con una transacción, ambas operaciones forman una unidad: el ROLLBACK revierte todo si algo falla, preservando la integridad de los datos.
+
+### 6. ¿Qué es un trigger? ¿Cuándo se dispara el tuyo?
+Un trigger es código SQL que la BD ejecuta automáticamente cuando ocurre un evento (INSERT, UPDATE, DELETE) sobre una tabla, sin que la aplicación lo llame explícitamente. El trigger `trg_auditoria_viaje` se dispara AFTER UPDATE sobre la tabla `viajes`. Cuando el estado de un viaje cambia (por ejemplo, de "programado" a "en_curso"), registra el evento en `auditoria_viajes`, actualiza el estado del vehículo y gestiona el estado de las reservas asociadas, todo sin intervención de Node.js.
